@@ -25,13 +25,18 @@ let P=null;   // the locked game: fetched fresh on every launch (never a stale c
 async function pkg(){if(P)return P;try{const r=await fetch("game.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;const t=await r.text();P=JSON.parse(t);try{localStorage.setItem("ws_pkg",t)}catch(e){}}catch(e){try{P=JSON.parse(localStorage.getItem("ws_pkg"))}catch(_){}}if(!P)throw new Error("net");return P}
 const u=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),D=document.getElementById("d"),M=document.getElementById("m"),K=document.getElementById("k");let code="",busy=false;
 function show(){D.innerHTML="";for(let i=0;i<6;i++){const s=document.createElement("span");s.textContent=i<code.length?"\u2022":"";D.appendChild(s)}}
-async function open_(c,quiet){busy=true;if(!quiet)M.textContent="Opening\u2026";
+// The remembered code is never thrown away (2026-12-25: a friend on Android was asked again): any hiccup while opening used to count as a wrong code and
+// delete it. Now a hiccup is tried twice more; if it still fails the code stays for the next start. A right code typed later simply replaces it.
+async function open_(c,quiet,n=0){busy=true;if(!quiet)M.textContent="Opening\u2026";
  try{await pkg()}catch(e){busy=false;code="";show();M.textContent="Can\u2019t reach the game. Check your connection and try again.";return}
  try{const b=await crypto.subtle.importKey("raw",new TextEncoder().encode(c),"PBKDF2",false,["deriveKey"]);
   const k=await crypto.subtle.deriveKey({name:"PBKDF2",salt:u(P.s),iterations:P.n,hash:"SHA-256"},b,{name:"AES-GCM",length:256},false,["decrypt"]);
   const h=new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:u(P.i)},k,u(P.c)));
-  try{localStorage.setItem("ws_code",c)}catch(e){}document.open();document.write(h);document.close()}
- catch(e){busy=false;code="";show();try{localStorage.removeItem("ws_code")}catch(_){}if(!quiet){M.textContent="Wrong code, try again";D.classList.remove("bad");void D.offsetWidth;D.classList.add("bad")}else M.textContent="Enter the 6-digit code"}}
+  try{localStorage.setItem("ws_code",c)}catch(e){}
+  try{if(!/Firefox/.test(navigator.userAgent)&&navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}   // ask the phone not to clear the code and the save when it runs low on space (Firefox would show a question)
+  document.open();document.write(h);document.close()}
+ catch(e){const wrong=e&&e.name==="OperationError";if(n<2&&(quiet||!wrong)){P=null;await new Promise(f=>setTimeout(f,700));return open_(c,quiet,n+1)}
+  busy=false;code="";show();if(!wrong)M.textContent="It didn\u2019t open. Close the game and start it again.";else if(!quiet){M.textContent="Wrong code, try again";D.classList.remove("bad");void D.offsetWidth;D.classList.add("bad")}else M.textContent="Enter the 6-digit code"}}
 function press(v){if(busy)return;if(v==="del")code=code.slice(0,-1);else if(code.length<6)code+=v;show();if(code.length===6)open_(code)}
 ["1","2","3","4","5","6","7","8","9","","0","del"].forEach(v=>{const b=document.createElement("button");b.textContent=v==="del"?"\u232b":v;if(!v)b.className="sp";if(v==="del")b.className="x";b.onclick=()=>press(v);K.appendChild(b)});
 addEventListener("keydown",e=>{if(/^\d$/.test(e.key))press(e.key);else if(e.key==="Backspace")press("del")});
